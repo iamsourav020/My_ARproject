@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- A-Frame + MindAR -->
+    <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+
+    <style>
+      html, body {
+        margin: 0; padding: 0; height: 100%; width: 100%; overflow: hidden;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      /* Loading */
+      #loading-screen {
+        position: fixed; inset: 0;
+        background: #e5cfa3;
+        display:flex; align-items:center; justify-content:center; flex-direction:column;
+        z-index:9999;
+      }
+      #loading-icon { width:50px; height:50px; border:4px solid #8b3d2e; border-top-color:transparent; border-radius:50%; animation:spin 1s linear infinite; margin-bottom:12px; }
+      @keyframes spin { from {transform:rotate(0)} to {transform:rotate(360deg)} }
+
+      /* Footer */
+      #footer-bar {
+        position:fixed; left:0; right:0; bottom:0;
+        background:#e5cfa3;
+        display:flex; justify-content:center; align-items:center;
+        gap:8px;
+        padding:10px;
+        z-index:1000;
+      }
+      .btn {
+        appearance:none; border:0;
+        padding:6px 10px;
+        border-radius:6px;
+        background: rgba(0,0,0,0.06);
+        cursor:pointer; font-size:14px;
+      }
+      #capture {
+        width:52px; height:52px; border-radius:50%;
+        background:#fff; border:3px solid #fff;
+        box-shadow:0 2px 6px rgba(0,0,0,0.25);
+      }
+      #msg {
+        position:fixed; top:12px; left:50%; transform:translateX(-50%);
+        background:rgba(0,0,0,0.7); color:#fff; padding:8px 12px; border-radius:8px;
+        display:none; z-index:1001; font-size:13px;
+      }
+    </style>
+  </head>
+
+  <body>
+    <div id="loading-screen">
+      <div id="loading-icon"></div>
+      <div>Preparing AR experience…</div>
+    </div>
+
+    <div id="msg"></div>
+
+    <div id="footer-bar">
+      <button class="btn" id="switchCam">Switch</button>
+      <button id="capture" title="Capture"></button>
+      <button class="btn" id="share">Share</button>
+    </div>
+
+    <!-- Scene -->
+    <a-scene
+      id="scene"
+      mindar-image="imageTargetSrc: ./assets/targets.mind; autoStart: true; facingMode: environment;"
+      embedded
+      color-space="sRGB"
+      renderer="colorManagement: true; physicallyCorrectLights: true; antialias: false; powerPreference: high-performance"
+      vr-mode-ui="enabled: false"
+      device-orientation-permission-ui="enabled: true"
+      screenshot
+      style="position:absolute; inset:0;"
+    >
+      <a-assets id="assets">
+        <img id="card" src="./assets/marker.png" />
+        <a-asset-item id="avatarModel" src="./assets/scene.gltf"></a-asset-item>
+      </a-assets>
+
+      <a-camera position="0 0 0" look-controls="enabled:false"></a-camera>
+
+      <a-entity id="target" mindar-image-target="targetIndex: 0">
+        <!-- marker plane -->
+        <a-plane id="markerPlane" src="#card" width="1" height="0.552" position="0 0 0"></a-plane>
+
+        <!-- Static 3D model -->
+        <a-entity id="avatar"
+                  gltf-model="#avatarModel"
+                  position="0 0 0.08"
+                  scale="0.15 0.15 0.15">
+        </a-entity>
+
+        <!-- Bio card beside marker -->
+        <a-entity id="bioGroup" position="1.1 0 0.05" scale="0.45 0.45 0.45">
+          <a-plane width="2.4" height="1.2" color="black" opacity="0.7"></a-plane>
+          <a-text value="John Doe"
+                  color="#FFD700"
+                  align="left"
+                  position="-1.1 0.4 0.01"
+                  width="3"
+                  wrap-count="30"></a-text>
+          <a-text value="AR Explorer | Designer"
+                  color="white"
+                  align="left"
+                  position="-1.1 0.15 0.01"
+                  width="3"
+                  wrap-count="30"></a-text>
+          <a-text value="Acme Labs  |  San Francisco"
+                  color="#CCCCCC"
+                  align="left"
+                  position="-1.1 -0.1 0.01"
+                  width="3"
+                  wrap-count="30"></a-text>
+          <a-text value="120 Projects   •   5k Followers"
+                  color="#87CEEB"
+                  align="left"
+                  position="-1.1 -0.35 0.01"
+                  width="3"
+                  wrap-count="30"></a-text>
+        </a-entity>
+      </a-entity>
+    </a-scene>
+
+    <script>
+      const $ = s => document.querySelector(s);
+      const showMsg = (t, ms = 1500) => {
+        const el = $("#msg"); el.textContent = t; el.style.display = "block";
+        clearTimeout(showMsg._t); showMsg._t = setTimeout(()=> el.style.display = "none", ms);
+      };
+
+      function waitForReady(timeout = 7000) {
+        return new Promise((resolve) => {
+          const assets = $("#assets");
+          const avatar = $("#avatar");
+          let aLoaded = false, mLoaded = false;
+          const maybe = () => { if (aLoaded && mLoaded) resolve(); };
+
+          if (assets.hasLoaded) aLoaded = true;
+          else assets.addEventListener("loaded", () => { aLoaded = true; maybe(); });
+
+          avatar.addEventListener("model-loaded", () => { mLoaded = true; maybe(); });
+
+          setTimeout(() => { aLoaded = true; mLoaded = true; maybe(); }, timeout);
+        });
+      }
+
+      function composeScreenshot(sceneEl) {
+        const videoEl = document.querySelector("video");
+        const canvas3D = sceneEl.components.screenshot.getCanvas("perspective");
+        if (!videoEl || !canvas3D || !videoEl.videoWidth) throw new Error("Screenshot not ready");
+        const out = document.createElement("canvas");
+        out.width = videoEl.videoWidth; out.height = videoEl.videoHeight;
+        const ctx = out.getContext("2d");
+        ctx.drawImage(videoEl, 0, 0, out.width, out.height);
+        ctx.drawImage(canvas3D, 0, 0, out.width, out.height);
+        return out;
+      }
+
+      function downloadCanvas(canvas, filename="screenshot.png"){
+        const a = document.createElement("a");
+        a.href = canvas.toDataURL("image/png"); a.download = filename; a.click();
+      }
+
+      async function shareCanvas(canvas) {
+        return new Promise((resolve) => {
+          canvas.toBlob(async (blob) => {
+            try {
+              const file = new File([blob], "screenshot.png", { type: "image/png" });
+              if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                await navigator.share({ title: "AR capture", files: [file] });
+                resolve(true);
+              } else {
+                downloadCanvas(canvas);
+                resolve(false);
+              }
+            } catch (err) {
+              downloadCanvas(canvas);
+              resolve(false);
+            }
+          }, "image/png");
+        });
+      }
+
+      (async function main(){
+        try {
+          await waitForReady();
+          $("#loading-screen").style.display = "none";
+        } catch {
+          $("#loading-screen").style.display = "none";
+        }
+
+        const sceneEl = $("#scene");
+        const avatar = $("#avatar");
+
+        // Camera switch
+        let usingFront = false;
+        $("#switchCam").addEventListener("click", async () => {
+          try {
+            const sys = sceneEl.systems && sceneEl.systems["mindar-image-system"];
+            if (!sys || !sys.switchCamera) throw new Error("Switch camera API not available");
+            await sys.switchCamera();
+            usingFront = !usingFront;
+            showMsg(usingFront ? "Front camera" : "Rear camera");
+          } catch (err) {
+            showMsg("Camera switch failed");
+          }
+        });
+
+        // Capture
+        $("#capture").addEventListener("click", () => {
+          try {
+            const canvas = composeScreenshot(sceneEl);
+            downloadCanvas(canvas);
+            showMsg("Saved to device");
+          } catch {
+            showMsg("Capture failed");
+          }
+        });
+
+        // Share
+        $("#share").addEventListener("click", async () => {
+          try {
+            const canvas = composeScreenshot(sceneEl);
+            const ok = await shareCanvas(canvas);
+            showMsg(ok ? "Shared!" : "Saved to device");
+          } catch {
+            showMsg("Share failed");
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>
